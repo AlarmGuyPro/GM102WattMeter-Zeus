@@ -10,7 +10,7 @@ the rules have changed before.
 
 | Date | What happened |
 |---|---|
-| 2026-12-14 | 0.9.0 written. Package validator and security scan clear, rebuild check matches, on Linux. Not yet installed in Zeus, not yet tried with a real meter, not released, not submitted. |
+| 2026-12-14 | 0.9.0 written. On Linux x64, against catalog commit `b2bde14`, with a ZIP built from a fresh clone of the branch: package validator valid, security scan clear (0 fail, 0 review, 3 info), rebuild check clear, and the registry, schema and submission validators pass with the draft entry. Not yet installed in Zeus, not yet tried with a real meter, not released, not submitted. |
 
 ## The order that matters
 
