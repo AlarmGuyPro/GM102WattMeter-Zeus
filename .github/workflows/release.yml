@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Builds the release ZIP from the current main commit and puts it on a DRAFT
+# GitHub release, so the bytes come from a clean checkout of the exact commit
+# (the Zeus catalog rebuilds from that commit and compares). Nothing is public
+# until the draft is published by hand. Run it from the Actions tab.
+name: Draft a release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  ZEUS_CATALOG_COMMIT: b2bde1415b6fba18c44aa7aac92496ae0a301bb7
+
+jobs:
+  draft:
+    name: Build and draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from the main branch."
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Read the version and refuse to replace a release
+        id: meta
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $manifest = Get-Content src/Gm102WattMeter/plugin.json -Raw | ConvertFrom-Json
+          $tag = "v$($manifest.version)"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Output "::error::Release $tag already exists. A published version's bytes are never replaced: bump the version instead, or delete the unpublished draft first."
+            exit 1
+          }
+          "id=$($manifest.id)" >> $env:GITHUB_OUTPUT
+          "version=$($manifest.version)" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          exit 0
+
+      - name: Build the browser module
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm run build
+
+      - name: Build and test
+        run: |
+          dotnet build Gm102WattMeter.Zeus.slnx -c Release --nologo
+          dotnet run --project tests/Gm102WattMeter.Tests -c Release --no-build
+
+      - name: Package
+        shell: pwsh
+        run: ./src/Gm102WattMeter/build-package.ps1
+
+      - name: Validate with the Zeus catalog tools
+        shell: pwsh
+        run: |
+          $manifest = Get-Content src/Gm102WattMeter/plugin.json -Raw | ConvertFrom-Json
+          $zeus = Join-Path $env:RUNNER_TEMP zeus
+          git init --quiet $zeus
+          git -C $zeus remote add origin https://github.com/Zeus-SDR/zeus-community-features
+          git -C $zeus fetch --quiet --depth 1 origin $env:ZEUS_CATALOG_COMMIT
+          git -C $zeus checkout --quiet FETCH_HEAD
+          $zip = Resolve-Path "artifacts/$($manifest.id)/$($manifest.id)-$($manifest.version).zip"
+          Push-Location $zeus
+          ./tools/validate-package.ps1 `
+            -PackagePath $zip `
+            -ExpectedId $manifest.id `
+            -ExpectedVersion $manifest.version `
+            -ExpectedSdkAbi $manifest.sdk.abi `
+            -ExpectedSdkMinVersion $manifest.sdk.minVersion `
+            -ManifestSchemaPath schema/plugin.schema.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tools/PackageSecurityScan -c Release -- scan --package $zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $id = '${{ steps.meta.outputs.id }}'
+          $version = '${{ steps.meta.outputs.version }}'
+          $tag = '${{ steps.meta.outputs.tag }}'
+          $zip = "artifacts/$id/$id-$version.zip"
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $notes = @"
+          GM-102 Watt Meter for Zeus $version (community feature, by KQ4WLR).
+
+          Install it from Zeus: Features, Community, once it is listed in the catalog.
+
+          - Package: ``$id-$version.zip``
+          - SHA-256: ``$sha``
+          - Built from commit ``$env:GITHUB_SHA``
+
+          See CHANGELOG.md for what is in this version.
+          "@ -replace '(?m)^ {10}', ''
+          $notes | Set-Content notes.md
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --draft --target $env:GITHUB_SHA `
+            --title "GM-102 Watt Meter for Zeus $version" --notes-file notes.md `
+            $zip "$zip.sha256"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "### Draft release $tag created" >> $env:GITHUB_STEP_SUMMARY
+          "SHA-256: ``$sha``" >> $env:GITHUB_STEP_SUMMARY
+          "Commit: ``$env:GITHUB_SHA``" >> $env:GITHUB_STEP_SUMMARY
