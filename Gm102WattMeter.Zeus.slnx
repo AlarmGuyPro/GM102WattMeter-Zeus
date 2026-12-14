@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/sdk/">
+    <Project Path="sdk/Zeussdr.Zeus.Plugins.Contracts/Zeus.Plugins.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Gm102WattMeter/KQ4WLR.Gm102WattMeter.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gm102WattMeter.Tests/Gm102WattMeter.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.alarmguypro.gm102wattmeter",
+  "name": "GM-102 Watt Meter",
+  "version": "0.9.0",
+  "author": "KQ4WLR",
+  "description": "Forward power, reflected power, SWR and return loss from a GM-102 SWR and wattmeter, with an SWR alarm, read through the GM-102 Watt Meter app or a serial-to-network server.",
+  "homepage": "https://github.com/AlarmGuyPro/GM102WattMeter-Zeus",
+  "license": "GPL-2.0-or-later",
+  "sdk": {
+    "abi": 1,
+    "minVersion": "1.5.0"
+  },
+  "entrypoint": {
+    "assembly": "KQ4WLR.Gm102WattMeter.dll",
+    "type": "KQ4WLR.Gm102WattMeter.Gm102Plugin"
+  },
+  "capabilities": [
+    "NetworkAccess",
+    "PersistSettings"
+  ],
+  "permissions": {
+    "network": true,
+    "fileSystemRead": false,
+    "fileSystemWrite": false
+  },
+  "ui": {
+    "modules": [
+      "ui/gm102wattmeter.js"
+    ],
+    "panels": [
+      {
+        "id": "gm102-meter",
+        "title": "GM-102 Watt Meter",
+        "icon": "Gauge",
+        "slot": "workspace.gm102-meter",
+        "category": "meters"
+      }
+    ]
+  }
+}

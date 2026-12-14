@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Build, test and validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  # The Zeus catalog tools used to check the package, pinned to a reviewed commit.
+  ZEUS_CATALOG_COMMIT: b2bde1415b6fba18c44aa7aac92496ae0a301bb7
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: windows-x64, os: windows-2025 }
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x64, os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          # Exactly the SDK pinned in global.json (the catalog's rebuild check
+          # uses the same pin, with roll-forward disabled).
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Build the browser module
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm run build
+
+      - name: Build
+        run: dotnet build Gm102WattMeter.Zeus.slnx -c Release --nologo
+
+      - name: Test (simulated meter, pretend app and serial server; no hardware)
+        run: dotnet run --project tests/Gm102WattMeter.Tests -c Release --no-build
+
+      - name: Package
+        shell: pwsh
+        run: ./src/Gm102WattMeter/build-package.ps1
+
+      - name: Validate with the Zeus catalog tools
+        shell: pwsh
+        run: |
+          $manifest = Get-Content src/Gm102WattMeter/plugin.json -Raw | ConvertFrom-Json
+          $zeus = Join-Path $env:RUNNER_TEMP zeus
+          git init --quiet $zeus
+          git -C $zeus remote add origin https://github.com/Zeus-SDR/zeus-community-features
+          git -C $zeus fetch --quiet --depth 1 origin $env:ZEUS_CATALOG_COMMIT
+          git -C $zeus checkout --quiet FETCH_HEAD
+          $zip = Resolve-Path "artifacts/$($manifest.id)/$($manifest.id)-$($manifest.version).zip"
+          Push-Location $zeus
+          ./tools/validate-package.ps1 `
+            -PackagePath $zip `
+            -ExpectedId $manifest.id `
+            -ExpectedVersion $manifest.version `
+            -ExpectedSdkAbi $manifest.sdk.abi `
+            -ExpectedSdkMinVersion $manifest.sdk.minVersion `
+            -ManifestSchemaPath schema/plugin.schema.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tools/PackageSecurityScan -c Release -- scan --package $zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+
+      - name: Upload package
+        if: matrix.name == 'linux-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gm102wattmeter-package
+          path: artifacts/**/*.zip*

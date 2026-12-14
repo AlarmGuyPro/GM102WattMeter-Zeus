@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "dotnet": {
+    "project": "src/Gm102WattMeter/KQ4WLR.Gm102WattMeter.csproj",
+    "configuration": "Release"
+  },
+  "node": [
+    {
+      "directory": "ui",
+      "script": "build"
+    }
+  ],
+  "package": {
+    "plugin.json": "src/Gm102WattMeter/plugin.json",
+    "README.md": "src/Gm102WattMeter/README.md",
+    "LICENSE": "LICENSE",
+    "THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+    "ui/gm102wattmeter.js": "ui/dist/gm102wattmeter.js"
+  }
+}
